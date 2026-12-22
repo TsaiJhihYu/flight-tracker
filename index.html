@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>日本機票價格紀錄</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f2f5f6;--card:#fff;--ink:#16303f;--mute:#5d7280;--line:#d5dee3;--acc:#2b4c7e;--good:#1b7a57;--bad:#a8402a}
+@media (prefers-color-scheme:dark){:root{--bg:#111b21;--card:#192830;--ink:#e6eef2;--mute:#93a8b4;--line:#2c4350;--acc:#8fb3ea;--good:#6fd3a6;--bad:#ef9a85;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.5rem;margin:8px 0 4px}
+.sub{color:var(--mute);margin:0 0 20px;font-size:.9rem}
+.route{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.name{font-weight:700}.date,.meta,.hist{color:var(--mute);font-size:.88rem}
+.price{font-size:2rem;font-weight:700;line-height:1.2}
+.meta{display:flex;gap:18px;flex-wrap:wrap;margin:4px 0 8px}
+.down{color:var(--good);font-weight:700}.up{color:var(--bad);font-weight:700}
+svg{width:100%;height:110px;display:block}
+.axis{display:flex;justify-content:space-between;color:var(--mute);font-size:.8rem}
+.empty{text-align:center;color:var(--mute);padding:28px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>日本機票價格紀錄</h1>
+<p class="sub" id="upd">讀取中…</p>
+<div id="list"></div>
+</main>
+<script>
+const DEST={NRT:"東京成田",HND:"東京羽田",KIX:"大阪關西",NGO:"名古屋中部",CTS:"札幌新千歲",FUK:"福岡",OKA:"沖繩那霸",SDJ:"仙台",HIJ:"廣島",KMJ:"熊本",KOJ:"鹿兒島",KMQ:"小松",TAK:"高松",MYJ:"松山",OKJ:"岡山",HKD:"函館"};
+const ORG={TPE:"桃園",KHH:"高雄"};
+const fmt=n=>"NT$"+Math.round(n).toLocaleString("en-US");
+function chart(es){
+  if(es.length<2)return "";
+  const ps=es.map(e=>e.p),mn=Math.min(...ps),mx=Math.max(...ps),w=320,h=110,pd=10;
+  const x=i=>pd+i*(w-2*pd)/(es.length-1);
+  const y=p=>mx===mn?h/2:h-pd-(p-mn)*(h-2*pd)/(mx-mn);
+  const pts=es.map((e,i)=>x(i).toFixed(1)+","+y(e.p).toFixed(1)).join(" ");
+  const dots=es.length<=60?es.map((e,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(e.p).toFixed(1)}" r="2.5" fill="var(--acc)"/>`).join(""):"";
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="價格趨勢"><polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke"/>${dots}</svg>
+  <div class="axis"><span>${es[0].t}</span><span>最高 ${fmt(mx)}</span><span>${es[es.length-1].t}</span></div>`;
+}
+fetch("price_log.csv?"+Date.now()).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
+  const lines=t.trim().split(/\r?\n/);const head=lines.shift().split(",");
+  const groups={};let latest="";
+  lines.forEach(l=>{
+    const c=l.split(",");const r={};head.forEach((k,i)=>r[k]=c[i]);
+    const key=[r.origin,r.dest,r.date,r.return_date].join("|");
+    (groups[key]=groups[key]||[]).push({t:r.checked_at.slice(0,10),p:+r.price});
+    if(r.checked_at>latest)latest=r.checked_at;
+  });
+  const keys=Object.keys(groups);
+  document.getElementById("upd").textContent=keys.length?"最後更新："+latest.replace("T"," ")+"（2 大 1 小的總價）":"";
+  if(!keys.length){document.getElementById("list").innerHTML='<div class="empty">還沒有資料。</div>';return}
+  document.getElementById("list").innerHTML=keys.map(k=>{
+    const [o,d,date,ret]=k.split("|"),es=groups[k],last=es[es.length-1],low=Math.min(...es.map(e=>e.p));
+    const prev=es.length>1?es[es.length-2].p:null,dif=prev===null?null:last.p-prev;
+    const chg=dif===null?"":dif<0?`<span class="down">比上次便宜 ${fmt(-dif)}</span>`:dif>0?`<span class="up">比上次貴 ${fmt(dif)}</span>`:"<span>與上次相同</span>";
+    return `<section class="route"><div class="head"><span class="name">${ORG[o]||o} ${ret?"⇄":"→"} ${DEST[d]||d}（${ret?"來回":"單程"}）</span><span class="date">${date}${ret?" ～ "+ret:""}</span></div>
+    <div class="price">${fmt(last.p)}</div>
+    <div class="meta"><span>最低 ${fmt(low)}</span><span>已記錄 ${es.length} 次</span>${chg}</div>${chart(es)}</section>`;
+  }).join("");
+}).catch(()=>{
+  document.getElementById("upd").textContent="";
+  document.getElementById("list").innerHTML='<div class="empty">還沒有價格紀錄。到 GitHub 的 Actions 頁面手動執行一次，就會產生第一筆資料。</div>';
+});
+</script>
+</body>
+</html>
